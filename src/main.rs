@@ -1,4 +1,7 @@
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    str::Bytes,
+};
 
 fn print_prompt() -> () {
     print!("db > ");
@@ -14,6 +17,17 @@ struct Row {
     username: String,
     email: Email,
 }
+
+impl Row {
+    fn to_bytes(self) -> Vec<u8> {
+        return Vec::new();
+    }
+}
+
+/// We define a compact representation of a stored Row in bytes
+const ID_SIZE: u32 = 4;
+const USERNAME_SIZE: u32 = 32;
+const EMAIL_SIZE: u32 = 255;
 
 enum CommandResult {
     FAILURE,
@@ -52,6 +66,11 @@ fn parse_buffer(buffer: &String) -> CommandResult {
 fn execute_insert(buffer: &String) -> CommandResult {
     let splitted: Vec<&str> = buffer.split(" ").collect();
 
+    if splitted.len() > 4 {
+        println!("Too many args for inserting a row");
+        return CommandResult::FAILURE;
+    }
+
     let row: Row = Row {
         id: splitted[1].parse().unwrap(),
         username: splitted[2].to_string(),
@@ -59,7 +78,7 @@ fn execute_insert(buffer: &String) -> CommandResult {
     };
 
     println!("{row:?}");
-
+    println!("Success in parsing but insert not implemented, too bad buddy");
     return CommandResult::FAILURE;
 }
 
