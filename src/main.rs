@@ -32,7 +32,16 @@ impl Page {
         };
     }
 
+    fn max_elements(&self) -> u32 {
+        return (PAGE_SIZE / ROW_SIZE).try_into().unwrap();
+    }
+
     fn insert(&mut self, row_bytes: [u8; ROW_SIZE]) -> CommandResult {
+        if self.nbr_elements >= self.max_elements() {
+            println!("Max page size reached, unable to insert");
+            return CommandResult::FAILURE;
+        }
+
         self.data
             [ROW_SIZE * self.nbr_elements as usize..ROW_SIZE * (self.nbr_elements + 1) as usize]
             .copy_from_slice(&row_bytes);
