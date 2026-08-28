@@ -16,18 +16,18 @@ const ROW_SIZE: usize = ID_SIZE + USERNAME_SIZE + EMAIL_SIZE;
 /// Page is defined as a 4096 bytes vector
 /// so a page is a vector of at most 4096 u8 elements
 /// u8 being a representation of a byte
-const PAGE_SIZE: u32 = 4096;
+const PAGE_SIZE: usize = 4096;
 
 #[derive(Debug)]
 struct Page {
-    data: [u8; 4096],
+    data: [u8; PAGE_SIZE],
     nbr_elements: u32,
 }
 
 impl Page {
     fn new() -> Self {
         return Self {
-            data: [0; 4096],
+            data: [0; PAGE_SIZE],
             nbr_elements: 0,
         };
     }
@@ -118,8 +118,8 @@ fn parse_buffer(buffer: &String, page: &mut Page) -> CommandResult {
 fn execute_insert(buffer: &String, page: &mut Page) -> CommandResult {
     let splitted: Vec<&str> = buffer.split(" ").collect();
 
-    if splitted.len() > 4 {
-        println!("Too many args for inserting a row");
+    if splitted.len() != 4 {
+        println!("Expected 3 args for an insert, ignoring statement");
         return CommandResult::FAILURE;
     }
 
@@ -130,7 +130,11 @@ fn execute_insert(buffer: &String, page: &mut Page) -> CommandResult {
     };
 
     let row_bytes = row.to_bytes();
-    return page.insert(row_bytes);
+    let res = page.insert(row_bytes);
+
+    println!("Inserted in page, new state:");
+    println!("{page:?}");
+    return res;
 }
 
 fn execute_select(buffer: &String, page: &Page) -> CommandResult {
@@ -150,8 +154,18 @@ fn main() {
 
         let trimmed_buffer = buffer.trim().to_string().to_lowercase();
 
-        let _ = parse_buffer(&trimmed_buffer, &mut page);
-        println!("{page:?}");
+        let cmd_res = parse_buffer(&trimmed_buffer, &mut page);
+        match cmd_res {
+            CommandResult::FAILURE => {
+                println!("Failed to execute command");
+            }
+            CommandResult::SUCCESS => {
+                println!("Command executed successfully");
+            }
+            CommandResult::UNRECOGNIZED => {
+                println!("Unrecognized command");
+            }
+        }
 
         buffer.clear();
     }
