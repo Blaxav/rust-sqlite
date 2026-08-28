@@ -3,6 +3,17 @@ use std::{
     str::Bytes,
 };
 
+/// We define a compact representation of a stored Row in bytes
+const ID_SIZE: usize = 4;
+const USERNAME_SIZE: usize = 32;
+const EMAIL_SIZE: usize = 255;
+const EMAIL_OFFSET: usize = ID_SIZE + USERNAME_SIZE;
+
+/// Page is defined as a 4096 bytes vector
+/// so a page is a vector of at most 4096 u8 elements
+/// u8 being a representation of a byte
+const PAGE_SIZE: u32 = 4096;
+
 fn print_prompt() -> () {
     print!("db > ");
     io::stdout().flush().unwrap();
@@ -10,6 +21,12 @@ fn print_prompt() -> () {
 
 #[derive(Debug)]
 struct Email(String);
+
+impl Email {
+    fn as_bytes(&self) -> &[u8] {
+        return self.0.as_bytes();
+    }
+}
 
 #[derive(Debug)]
 struct Row {
@@ -19,15 +36,28 @@ struct Row {
 }
 
 impl Row {
-    fn to_bytes(self) -> Vec<u8> {
-        return Vec::new();
+    /// Converts a Row into its compact byte representation
+    /// id can be represented as 4 u8 elements
+    /// username as 32 u8 elements (max size 32 chars)
+    /// email as 255 u8 elements (max size 255 chars)
+    ///
+    /// Result is the compact vec[<..id..> <..u8 username..> <..u8 email..>]
+    /// of size 4 + 32 + 255 = 291
+    fn to_bytes(&self) -> [u8; 291] {
+        let mut result: [u8; 291] = [0; 291];
+
+        result[..ID_SIZE].copy_from_slice(&self.id.to_le_bytes());
+
+        let username_generated_bytes = self.username.as_bytes();
+        let username_generated_end = ID_SIZE + username_generated_bytes.len();
+        result[ID_SIZE..username_generated_end].copy_from_slice(username_generated_bytes);
+
+        let email_generated_bytes = self.email.as_bytes();
+        let email_generated_end = EMAIL_OFFSET + email_generated_bytes.len();
+        result[EMAIL_OFFSET..email_generated_end].copy_from_slice(email_generated_bytes);
+        return result;
     }
 }
-
-/// We define a compact representation of a stored Row in bytes
-const ID_SIZE: u32 = 4;
-const USERNAME_SIZE: u32 = 32;
-const EMAIL_SIZE: u32 = 255;
 
 enum CommandResult {
     FAILURE,
@@ -78,6 +108,8 @@ fn execute_insert(buffer: &String) -> CommandResult {
     };
 
     println!("{row:?}");
+    let row_bytes = row.to_bytes();
+    println!("{row_bytes:?}");
     println!("Success in parsing but insert not implemented, too bad buddy");
     return CommandResult::FAILURE;
 }
