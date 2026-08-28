@@ -5,6 +5,16 @@ fn print_prompt() -> () {
     io::stdout().flush().unwrap();
 }
 
+#[derive(Debug)]
+struct Email(String);
+
+#[derive(Debug)]
+struct Row {
+    id: u32,
+    username: String,
+    email: Email,
+}
+
 enum CommandResult {
     FAILURE,
     UNRECOGNIZED,
@@ -38,7 +48,18 @@ fn parse_buffer(buffer: &String) -> CommandResult {
     return CommandResult::UNRECOGNIZED;
 }
 
+/// Insert a line in our unique table defined by the Schema of struct Row
 fn execute_insert(buffer: &String) -> CommandResult {
+    let splitted: Vec<&str> = buffer.split(" ").collect();
+
+    let row: Row = Row {
+        id: splitted[1].parse().unwrap(),
+        username: splitted[2].to_string(),
+        email: Email(splitted[3].to_string()),
+    };
+
+    println!("{row:?}");
+
     return CommandResult::FAILURE;
 }
 
