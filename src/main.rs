@@ -1,18 +1,45 @@
-use std::{
-    io::{self, Write},
-    str::Bytes,
-};
+use std::io::{self, Write};
+
+enum CommandResult {
+    SUCCESS,
+    FAILURE,
+    UNRECOGNIZED,
+}
 
 /// We define a compact representation of a stored Row in bytes
 const ID_SIZE: usize = 4;
 const USERNAME_SIZE: usize = 32;
 const EMAIL_SIZE: usize = 255;
 const EMAIL_OFFSET: usize = ID_SIZE + USERNAME_SIZE;
+const ROW_SIZE: usize = ID_SIZE + USERNAME_SIZE + EMAIL_SIZE;
 
 /// Page is defined as a 4096 bytes vector
 /// so a page is a vector of at most 4096 u8 elements
 /// u8 being a representation of a byte
 const PAGE_SIZE: u32 = 4096;
+
+#[derive(Debug)]
+struct Page {
+    data: [u8; 4096],
+    nbr_elements: u32,
+}
+
+impl Page {
+    fn new() -> Self {
+        return Self {
+            data: [0; 4096],
+            nbr_elements: 0,
+        };
+    }
+
+    fn insert(&mut self, row_bytes: [u8; ROW_SIZE]) -> CommandResult {
+        self.data
+            [ROW_SIZE * self.nbr_elements as usize..ROW_SIZE * (self.nbr_elements + 1) as usize]
+            .copy_from_slice(&row_bytes);
+        self.nbr_elements += 1;
+        return CommandResult::SUCCESS;
+    }
+}
 
 fn print_prompt() -> () {
     print!("db > ");
@@ -59,11 +86,6 @@ impl Row {
     }
 }
 
-enum CommandResult {
-    FAILURE,
-    UNRECOGNIZED,
-}
-
 fn execute_metacommand(buffer: &String) -> CommandResult {
     if buffer == ".exit" {
         println!("Exit program, ciao.");
@@ -74,7 +96,7 @@ fn execute_metacommand(buffer: &String) -> CommandResult {
     return CommandResult::UNRECOGNIZED;
 }
 
-fn parse_buffer(buffer: &String) -> CommandResult {
+fn parse_buffer(buffer: &String, page: &mut Page) -> CommandResult {
     // Check for metacommand
     if buffer.starts_with(".") {
         return execute_metacommand(buffer);
@@ -82,10 +104,10 @@ fn parse_buffer(buffer: &String) -> CommandResult {
 
     if buffer.starts_with("insert") {
         println!("insert detected");
-        return execute_insert(buffer);
+        return execute_insert(buffer, page);
     } else if buffer.starts_with("select") {
         println!("select detected");
-        return execute_select(buffer);
+        return execute_select(buffer, page);
     }
 
     println!("Unknown recognized command {buffer}");
@@ -93,7 +115,7 @@ fn parse_buffer(buffer: &String) -> CommandResult {
 }
 
 /// Insert a line in our unique table defined by the Schema of struct Row
-fn execute_insert(buffer: &String) -> CommandResult {
+fn execute_insert(buffer: &String, page: &mut Page) -> CommandResult {
     let splitted: Vec<&str> = buffer.split(" ").collect();
 
     if splitted.len() > 4 {
@@ -107,20 +129,19 @@ fn execute_insert(buffer: &String) -> CommandResult {
         email: Email(splitted[3].to_string()),
     };
 
-    println!("{row:?}");
     let row_bytes = row.to_bytes();
-    println!("{row_bytes:?}");
-    println!("Success in parsing but insert not implemented, too bad buddy");
-    return CommandResult::FAILURE;
+    return page.insert(row_bytes);
 }
 
-fn execute_select(buffer: &String) -> CommandResult {
+fn execute_select(buffer: &String, page: &Page) -> CommandResult {
     return CommandResult::FAILURE;
 }
 
 fn main() {
     //  buffer to get line content
     let mut buffer = String::with_capacity(2048);
+
+    let mut page = Page::new();
 
     loop {
         print_prompt();
@@ -129,7 +150,8 @@ fn main() {
 
         let trimmed_buffer = buffer.trim().to_string().to_lowercase();
 
-        let _ = parse_buffer(&trimmed_buffer);
+        let _ = parse_buffer(&trimmed_buffer, &mut page);
+        println!("{page:?}");
 
         buffer.clear();
     }
