@@ -48,6 +48,29 @@ impl Page {
         self.nbr_elements += 1;
         return CommandResult::SUCCESS;
     }
+
+    fn deserialize_row(&self, row_nbr: usize) -> Row {
+        let id_offset = row_nbr * ROW_SIZE;
+
+        let id_slice: [u8; 4] = self.data[id_offset..id_offset + ID_SIZE]
+            .try_into()
+            .unwrap();
+        let id = u32::from_le_bytes(id_slice);
+
+        return Row {
+            id: 0,
+            username: "tot".to_string(),
+            email: Email("xav@gmail.com".to_string()),
+        };
+    }
+
+    fn select(&self) -> CommandResult {
+        for row in self.data[..self.nbr_elements as usize].iter() {
+            println!("toto");
+        }
+
+        CommandResult::FAILURE
+    }
 }
 
 fn print_prompt() -> () {
@@ -141,13 +164,20 @@ fn execute_insert(buffer: &String, page: &mut Page) -> CommandResult {
     let row_bytes = row.to_bytes();
     let res = page.insert(row_bytes);
 
-    println!("Inserted in page, new state:");
-    println!("{page:?}");
+    match res {
+        CommandResult::SUCCESS => {
+            println!("Inserted in page, new state:");
+            println!("{page:?}");
+        }
+        _ => {}
+    }
     return res;
 }
 
-fn execute_select(buffer: &String, page: &Page) -> CommandResult {
-    return CommandResult::FAILURE;
+/// Execute a SELECT statement on a Page
+/// Currently, _buffer containing SQL is not parsed, select shows all the data for the page
+fn execute_select(_buffer: &String, page: &Page) -> CommandResult {
+    return page.select();
 }
 
 fn main() {
