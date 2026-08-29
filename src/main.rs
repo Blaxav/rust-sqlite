@@ -1,5 +1,6 @@
 use std::io::{self, Write};
 
+#[derive(PartialEq)]
 enum CommandResult {
     SUCCESS,
     FAILURE,
@@ -35,6 +36,10 @@ impl Page {
 
     fn max_elements(&self) -> u32 {
         return (PAGE_SIZE / ROW_SIZE).try_into().unwrap();
+    }
+
+    fn is_full(&self) -> bool {
+        return self.nbr_elements == self.max_elements();
     }
 
     fn insert(&mut self, row_bytes: [u8; ROW_SIZE]) -> CommandResult {
@@ -96,6 +101,47 @@ impl Page {
     }
 }
 
+#[derive(Debug)]
+struct Table {
+    data: Vec<Page>,
+    nbr_elements: u32,
+}
+
+impl Table {
+    fn new() -> Self {
+        return Table {
+            data: Vec::new(),
+            nbr_elements: 0,
+        };
+    }
+
+    fn insert(&mut self, row_bytes: [u8; ROW_SIZE]) -> CommandResult {
+        // Handle the case where a new Page has to be added to the table:
+        // empty database or full page
+        if self.data.last().is_none() || self.data.last().unwrap().is_full() {
+            self.data.push(Page::new());
+        }
+
+        let result = self.data.last_mut().unwrap().insert(row_bytes);
+        if result == CommandResult::SUCCESS {
+            self.nbr_elements += 1;
+        }
+        return result;
+    }
+
+    fn select(&self) -> CommandResult {
+        for page in self.data.iter() {
+            let res = page.select();
+
+            // Global fail at first failure
+            if res != CommandResult::SUCCESS {
+                return res;
+            }
+        }
+        return CommandResult::SUCCESS;
+    }
+}
+
 fn print_prompt() -> () {
     print!("db > ");
     io::stdout().flush().unwrap();
@@ -151,7 +197,7 @@ fn execute_metacommand(buffer: &String) -> CommandResult {
     return CommandResult::UNRECOGNIZED;
 }
 
-fn parse_buffer(buffer: &String, page: &mut Page) -> CommandResult {
+fn parse_buffer(buffer: &String, table: &mut Table) -> CommandResult {
     // Check for metacommand
     if buffer.starts_with(".") {
         return execute_metacommand(buffer);
@@ -159,10 +205,10 @@ fn parse_buffer(buffer: &String, page: &mut Page) -> CommandResult {
 
     if buffer.starts_with("insert") {
         println!("insert detected");
-        return execute_insert(buffer, page);
+        return execute_insert(buffer, table);
     } else if buffer.starts_with("select") {
         println!("select detected");
-        return execute_select(buffer, page);
+        return execute_select(buffer, table);
     }
 
     println!("Unknown recognized command {buffer}");
@@ -170,7 +216,7 @@ fn parse_buffer(buffer: &String, page: &mut Page) -> CommandResult {
 }
 
 /// Insert a line in our unique table defined by the Schema of struct Row
-fn execute_insert(buffer: &String, page: &mut Page) -> CommandResult {
+fn execute_insert(buffer: &String, table: &mut Table) -> CommandResult {
     let splitted: Vec<&str> = buffer.split(" ").collect();
 
     if splitted.len() != 4 {
@@ -185,29 +231,29 @@ fn execute_insert(buffer: &String, page: &mut Page) -> CommandResult {
     };
 
     let row_bytes = row.to_bytes();
-    let res = page.insert(row_bytes);
+    let res = table.insert(row_bytes);
 
     match res {
         CommandResult::SUCCESS => {
-            println!("Inserted in page, new state:");
-            println!("{page:?}");
+            println!("Inserted in table, new state:");
+            println!("{table:?}");
         }
         _ => {}
     }
     return res;
 }
 
-/// Execute a SELECT statement on a Page
-/// Currently, _buffer containing SQL is not parsed, select shows all the data for the page
-fn execute_select(_buffer: &String, page: &Page) -> CommandResult {
-    return page.select();
+/// Execute a SELECT statement on a Table
+/// Currently, _buffer containing SQL is not parsed, select shows all the data for the table
+fn execute_select(_buffer: &String, table: &Table) -> CommandResult {
+    return table.select();
 }
 
 fn main() {
     //  buffer to get line content
     let mut buffer = String::with_capacity(2048);
 
-    let mut page = Page::new();
+    let mut table = Table::new();
 
     loop {
         print_prompt();
@@ -216,7 +262,7 @@ fn main() {
 
         let trimmed_buffer = buffer.trim().to_string().to_lowercase();
 
-        let cmd_res = parse_buffer(&trimmed_buffer, &mut page);
+        let cmd_res = parse_buffer(&trimmed_buffer, &mut table);
         match cmd_res {
             CommandResult::FAILURE => {
                 println!("Failed to execute command");
