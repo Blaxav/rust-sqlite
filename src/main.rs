@@ -10,6 +10,7 @@ enum CommandResult {
 const ID_SIZE: usize = 4;
 const USERNAME_SIZE: usize = 32;
 const EMAIL_SIZE: usize = 255;
+const USERNAME_OFFSET: usize = ID_SIZE;
 const EMAIL_OFFSET: usize = ID_SIZE + USERNAME_SIZE;
 const ROW_SIZE: usize = ID_SIZE + USERNAME_SIZE + EMAIL_SIZE;
 
@@ -49,27 +50,49 @@ impl Page {
         return CommandResult::SUCCESS;
     }
 
-    fn deserialize_row(&self, row_nbr: usize) -> Row {
-        let id_offset = row_nbr * ROW_SIZE;
-
-        let id_slice: [u8; 4] = self.data[id_offset..id_offset + ID_SIZE]
+    fn get_id_slice(&self, row_nbr: usize) -> [u8; ID_SIZE] {
+        let row_offset = row_nbr * ROW_SIZE;
+        return self.data[row_offset..row_offset + ID_SIZE]
             .try_into()
             .unwrap();
-        let id = u32::from_le_bytes(id_slice);
+    }
 
+    fn get_username_slice(&self, row_nbr: usize) -> &[u8] {
+        let row_offset = row_nbr * ROW_SIZE;
+        // Return the slice of data to the left of the first \0 char, which is assumed to be
+        // only present for NULL data
+        return &self.data
+            [row_offset + USERNAME_OFFSET..row_offset + USERNAME_OFFSET + USERNAME_SIZE]
+            .split(|&b| b == 0)
+            .next()
+            .unwrap();
+    }
+
+    fn get_email_slice(&self, row_nbr: usize) -> &[u8] {
+        let row_offset = row_nbr * ROW_SIZE;
+        // Return the slice of data to the left of the first \0 char, which is assumed to be
+        // only present for NULL data
+        return &self.data[row_offset + EMAIL_OFFSET..row_offset + EMAIL_OFFSET + EMAIL_SIZE]
+            .split(|&b| b == 0)
+            .next()
+            .unwrap();
+    }
+
+    fn deserialize_row(&self, row_nbr: usize) -> Row {
         return Row {
-            id: 0,
-            username: "tot".to_string(),
-            email: Email("xav@gmail.com".to_string()),
+            id: u32::from_le_bytes(self.get_id_slice(row_nbr)),
+            username: String::from_utf8(self.get_username_slice(row_nbr).to_vec()).unwrap(),
+            email: Email(String::from_utf8(self.get_email_slice(row_nbr).to_vec()).unwrap()),
         };
     }
 
     fn select(&self) -> CommandResult {
-        for row in self.data[..self.nbr_elements as usize].iter() {
-            println!("toto");
+        for row_nbr in 0..self.nbr_elements {
+            let row = self.deserialize_row(row_nbr as usize);
+            println!("{row:?}")
         }
 
-        CommandResult::FAILURE
+        CommandResult::SUCCESS
     }
 }
 
