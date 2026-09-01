@@ -1,3 +1,8 @@
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::PathBuf;
+
 #[derive(PartialEq)]
 pub enum CommandResult {
     SUCCESS,
@@ -68,9 +73,9 @@ const ROW_SIZE: usize = ID_SIZE + USERNAME_SIZE + EMAIL_SIZE;
 /// Page is defined as a 4096 bytes vector
 /// so a page is a vector of at most 4096 u8 elements
 /// u8 being a representation of a byte
-const PAGE_SIZE: usize = 4096;
+pub const PAGE_SIZE: usize = 700;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Page {
     data: [u8; PAGE_SIZE],
     nbr_elements: u32,
@@ -84,16 +89,24 @@ impl Page {
         };
     }
 
-    fn max_elements(&self) -> u32 {
+    /// Instanciate a Page from a buffe of the right size for a Page.
+    pub fn from_buf(page_buf: [u8; PAGE_SIZE]) -> Self {
+        return Self {
+            data: page_buf,
+            nbr_elements: Self::max_elements(),
+        };
+    }
+
+    fn max_elements() -> u32 {
         return (PAGE_SIZE / ROW_SIZE).try_into().unwrap();
     }
 
     fn is_full(&self) -> bool {
-        return self.nbr_elements == self.max_elements();
+        return self.nbr_elements == Self::max_elements();
     }
 
     fn insert(&mut self, row_bytes: [u8; ROW_SIZE]) -> CommandResult {
-        if self.nbr_elements >= self.max_elements() {
+        if self.nbr_elements >= Self::max_elements() {
             println!("Max page size reached, unable to insert");
             return CommandResult::FAILURE;
         }
@@ -151,16 +164,79 @@ impl Page {
     }
 }
 
+/// Pager serves as interface to the database itself,
+/// retrieving page from DB file or interacting with it
+///  when needed.
+#[derive(Debug, Clone)]
+pub struct Pager {
+    path: PathBuf,
+    cache: HashMap<u64, Page>,
+    pages_in_file: u64,
+}
+
+impl Pager {
+    /// Perform a first check of the database file to know the containing number of pages.
+    /// For now, panic if the database does not exist. In the future, we will create
+    /// a new DB file in this case.
+    pub fn new(path: PathBuf) -> Self {
+        let file = File::open(path.clone()).unwrap();
+
+        // 1. File size
+        let file_size = file.metadata().unwrap().len();
+        println!("File size: {file_size} bytes");
+
+        return Pager {
+            path: path,
+            cache: HashMap::new(),
+            pages_in_file: file_size / PAGE_SIZE as u64,
+        };
+    }
+
+    /// For now this returns a buffer of size <= requested size, meaning if the file is shorter than
+    /// requested this does not raises an Error. It should in the future, because this means the database
+    /// file is corrupted, or at least have an unexpected shape.
+    fn read_from_offset(&self, offset: u64, size: usize) -> io::Result<Vec<u8>> {
+        let mut file = File::open(&self.path)?;
+        file.seek(SeekFrom::Start(offset))?;
+
+        let mut buffer = vec![0u8; size];
+        let bytes_read = file.read(&mut buffer)?;
+
+        // `read()` can return fewer bytes than requested
+        buffer.truncate(bytes_read);
+
+        Ok(buffer)
+    }
+
+    /// Returns page from cache, of read it from file and update cache.
+    /// If index is unknown and DB file does not contain this page, returns None.
+    pub fn get_page(&mut self, page_id: u64) -> Option<&Page> {
+        if self.cache.get(&page_id).is_some() {
+            return self.cache.get(&page_id);
+        }
+
+        let page_offset = page_id * PAGE_SIZE as u64;
+        match self.read_from_offset(page_offset, PAGE_SIZE) {
+            Err(_) => return None,
+            Ok(buff_val) => {
+                self.cache
+                    .insert(page_id, Page::from_buf(buff_val.try_into().unwrap()));
+                return self.cache.get(&page_id);
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Table {
-    data: Vec<Page>,
+    pager: Pager,
     nbr_elements: u32,
 }
 
 impl Table {
-    pub fn new() -> Self {
+    pub fn new(path_buf: PathBuf) -> Self {
         return Table {
-            data: Vec::new(),
+            pager: Pager::new(path_buf),
             nbr_elements: 0,
         };
     }
