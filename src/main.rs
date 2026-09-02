@@ -1,5 +1,9 @@
 mod table;
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+    str::FromStr,
+};
 
 use table::{CommandResult, Email, Row, Table};
 
@@ -66,15 +70,16 @@ fn execute_insert(buffer: &String, table: &mut Table) -> CommandResult {
 
 /// Execute a SELECT statement on a Table
 /// Currently, _buffer containing SQL is not parsed, select shows all the data for the table
-fn execute_select(_buffer: &String, table: &Table) -> CommandResult {
+fn execute_select(_buffer: &String, table: &mut Table) -> CommandResult {
     return table.select();
 }
 
 fn main() {
     //  buffer to get line content
     let mut buffer = String::with_capacity(2048);
+    let path_buffer = PathBuf::from_str("db.xav").unwrap();
 
-    let mut table = Table::new();
+    let mut table = Table::new(path_buffer);
 
     loop {
         print_prompt();

@@ -171,7 +171,7 @@ impl Page {
 pub struct Pager {
     path: PathBuf,
     cache: HashMap<u64, Page>,
-    pages_in_file: u64,
+    total_pages: u64,
 }
 
 impl Pager {
@@ -188,7 +188,7 @@ impl Pager {
         return Pager {
             path: path,
             cache: HashMap::new(),
-            pages_in_file: file_size / PAGE_SIZE as u64,
+            total_pages: file_size / PAGE_SIZE as u64,
         };
     }
 
@@ -210,6 +210,23 @@ impl Pager {
 
     /// Returns page from cache, of read it from file and update cache.
     /// If index is unknown and DB file does not contain this page, returns None.
+    /// Use a self mutable reference to update the cache
+    pub fn get_page_mut(&mut self, page_id: u64) -> Option<&mut Page> {
+        if self.cache.get(&page_id).is_some() {
+            return self.cache.get_mut(&page_id);
+        }
+
+        let page_offset = page_id * PAGE_SIZE as u64;
+        match self.read_from_offset(page_offset, PAGE_SIZE) {
+            Err(_) => return None,
+            Ok(buff_val) => {
+                self.cache
+                    .insert(page_id, Page::from_buf(buff_val.try_into().unwrap()));
+                return self.cache.get_mut(&page_id);
+            }
+        }
+    }
+
     pub fn get_page(&mut self, page_id: u64) -> Option<&Page> {
         if self.cache.get(&page_id).is_some() {
             return self.cache.get(&page_id);
@@ -224,6 +241,20 @@ impl Pager {
                 return self.cache.get(&page_id);
             }
         }
+    }
+
+    pub fn get_last(&mut self) -> Option<&Page> {
+        return self.get_page(self.total_pages);
+    }
+
+    pub fn get_last_mut(&mut self) -> Option<&mut Page> {
+        return self.get_page_mut(self.total_pages);
+    }
+
+    pub fn add_empty_page(&mut self) -> () {
+        self.cache.insert(self.total_pages + 1, Page::new());
+        self.total_pages += 1;
+        return;
     }
 }
 
@@ -244,24 +275,34 @@ impl Table {
     pub fn insert(&mut self, row_bytes: [u8; ROW_SIZE]) -> CommandResult {
         // Handle the case where a new Page has to be added to the table:
         // empty database or full page
-        if self.data.last().is_none() || self.data.last().unwrap().is_full() {
-            self.data.push(Page::new());
+        if self.pager.get_last().is_none() || self.pager.get_last().unwrap().is_full() {
+            self.pager.add_empty_page();
         }
 
-        let result = self.data.last_mut().unwrap().insert(row_bytes);
+        let result = self.pager.get_last_mut().unwrap().insert(row_bytes);
         if result == CommandResult::SUCCESS {
             self.nbr_elements += 1;
         }
         return result;
     }
 
-    pub fn select(&self) -> CommandResult {
-        for page in self.data.iter() {
-            let res = page.select();
+    pub fn select(&mut self) -> CommandResult {
+        for page_id in 1..self.pager.total_pages {
+            let page_res = self.pager.get_page(page_id);
 
-            // Global fail at first failure
-            if res != CommandResult::SUCCESS {
-                return res;
+            match page_res {
+                None => {
+                    println!("ERROR: Unable to retrieve existing page");
+                    return CommandResult::FAILURE;
+                }
+                Some(page) => {
+                    let res = page.select();
+
+                    // Global fail at first failure
+                    if res != CommandResult::SUCCESS {
+                        return res;
+                    }
+                }
             }
         }
         return CommandResult::SUCCESS;
